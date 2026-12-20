@@ -56,16 +56,56 @@ struct Button {
 }
 
 const BUTTONS: [Button; 10] = [
-    Button { gpio: 26, index: 0, name: "Escape" },
-    Button { gpio: 21, index: 1, name: "Left" },
-    Button { gpio: 19, index: 2, name: "On (launch)" },
-    Button { gpio: 20, index: 3, name: "Up (regen)" },
-    Button { gpio: 13, index: 4, name: "Down (regen)" },
-    Button { gpio: 16, index: 5, name: "Enter" },
-    Button { gpio: 6, index: 6, name: "Right" },
-    Button { gpio: 12, index: 7, name: "Off (launch)" },
-    Button { gpio: 5, index: 8, name: "Up (torque)" },
-    Button { gpio: 7, index: 9, name: "Down (torque)" },
+    Button {
+        gpio: 26,
+        index: 0,
+        name: "Escape",
+    },
+    Button {
+        gpio: 21,
+        index: 1,
+        name: "Left",
+    },
+    Button {
+        gpio: 19,
+        index: 2,
+        name: "On (launch)",
+    },
+    Button {
+        gpio: 20,
+        index: 3,
+        name: "Up (regen)",
+    },
+    Button {
+        gpio: 13,
+        index: 4,
+        name: "Down (regen)",
+    },
+    Button {
+        gpio: 16,
+        index: 5,
+        name: "Enter",
+    },
+    Button {
+        gpio: 6,
+        index: 6,
+        name: "Right",
+    },
+    Button {
+        gpio: 12,
+        index: 7,
+        name: "Off (launch)",
+    },
+    Button {
+        gpio: 5,
+        index: 8,
+        name: "Up (torque)",
+    },
+    Button {
+        gpio: 7,
+        index: 9,
+        name: "Down (torque)",
+    },
 ];
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -136,7 +176,10 @@ async fn send_can(can_handler_tx: &mpsc::Sender<CanFrame>, id: StandardId, btn: 
     };
     match can_handler_tx.send(frame).await {
         Ok(()) => debug!("[CAN ] {CAN_ID:#05x} [{} {}]", btn.index, btn.name),
-        Err(e) => warn!("wheel buttons: CAN handler unavailable for {}: {e}", btn.name),
+        Err(e) => warn!(
+            "wheel buttons: CAN handler unavailable for {}: {e}",
+            btn.name
+        ),
     }
 }
 

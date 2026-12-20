@@ -368,10 +368,7 @@ async fn main() {
 
     if cli.wheel_buttons {
         info!("Running wheel buttons module");
-        task_tracker.spawn(wheel_buttons_manager(
-            token.clone(),
-            can_handler_tx.clone(),
-        ));
+        task_tracker.spawn(wheel_buttons_manager(token.clone(), can_handler_tx.clone()));
     }
 
     if cli.net
