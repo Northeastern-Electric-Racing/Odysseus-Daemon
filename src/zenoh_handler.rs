@@ -16,6 +16,10 @@ use crate::{
     SEND_SERIAL_DATA, SEND_VIDEO_DATA, playback_data, serverdata, uploader::upload_files,
 };
 
+/// The root of all data topics on the wire, structured as `NER_DATA/<Node Name>/...`.
+/// Added to outgoing keys and stripped from incoming keys, so topics elsewhere in the daemon are written without it.
+const DATA_ROOT: &str = "NER_DATA";
+
 /// The chief processor of incoming zenoh data, this handles
 /// - zenoh state
 /// - reception via zenoh and subsequent parsing
@@ -69,8 +73,15 @@ impl ZenohProcessor {
     fn parse_sample(sample: zenoh::sample::Sample) -> Option<PublishableMessage> {
         let res = serverdata::ServerData::parse_from_reader(&mut sample.payload().reader()).ok()?;
 
+        // strip the data root
+        let key = sample.key_expr().as_str();
+        let topic = key
+            .strip_prefix(DATA_ROOT)
+            .and_then(|k| k.strip_prefix('/'))
+            .unwrap_or(key);
+
         Some(PublishableMessage {
-            topic: sample.key_expr().to_string(),
+            topic: topic.to_string(),
             data: res.values,
             unit: res.unit,
             time: res.time_us,
@@ -219,7 +230,7 @@ impl ZenohProcessor {
                         continue;
                     };
 
-                    if let Err(err)= self.session.put(sendable.topic, bytes).encoding(Encoding::APPLICATION_PROTOBUF).await {
+                    if let Err(err)= self.session.put(format!("{DATA_ROOT}/{}", sendable.topic), bytes).encoding(Encoding::APPLICATION_PROTOBUF).await {
                         warn!("Error sending zenoh message: {}", err);
                     }
                 }

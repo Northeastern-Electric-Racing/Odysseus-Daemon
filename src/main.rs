@@ -127,7 +127,7 @@ struct VisualArgs {
     #[arg(long, env = "ODYSSEUS_DAEMON_HW_IFACES", default_value = "wlan0")]
     hw_iface: String,
 
-    /// The base Zenoh key/node name (for net, halow)
+    /// The node name used in data topics, sent as NER_DATA/<base_node>/... (for net, halow, can)
     #[arg(long, env = "ODYSSEUS_DAEMON_BASE_NODE", default_value = "TPU")]
     base_node: String,
 
