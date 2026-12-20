@@ -18,6 +18,7 @@ pub mod net;
 pub mod numerical;
 pub mod sys_parser;
 pub mod visual;
+pub mod wheel_buttons;
 pub mod zenoh_bridge;
 
 // PROTOBUF

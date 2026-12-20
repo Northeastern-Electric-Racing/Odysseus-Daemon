@@ -18,6 +18,7 @@ use odysseus_daemon::{
     playback_data,
     sys_parser::sys_parser,
     visual::{SavePipelineOpts, run_save_pipeline},
+    wheel_buttons::wheel_buttons_manager,
     zenoh_bridge::{zenoh_fwd, zenoh_rev},
     zenoh_handler::ZenohProcessor,
 };
@@ -91,6 +92,10 @@ struct VisualArgs {
         default_value = "flappy"
     )]
     color_mode: DefaultWheelMode,
+
+    /// Enable wheel buttons module
+    #[arg(long, env = "ODYSSEUS_DAEMON_WHEEL_BUTTONS_ENABLE")]
+    wheel_buttons: bool,
 
     /// The input video file
     #[arg(short = 'l', long, env = "ODYSSEUS_DAEMON_VIDEO_FILE")]
@@ -295,7 +300,7 @@ async fn main() {
             token.clone(),
             cli.daq_device.expect("failed to init daq device"),
             mqtt_sender_tx.clone(),
-            can_handler_tx,
+            can_handler_tx.clone(),
         ));
     }
 
@@ -359,6 +364,11 @@ async fn main() {
             mqtt_recv_rx.unwrap(),
             cli.color_mode,
         ));
+    }
+
+    if cli.wheel_buttons {
+        info!("Running wheel buttons module");
+        task_tracker.spawn(wheel_buttons_manager(token.clone(), can_handler_tx.clone()));
     }
 
     if cli.net
