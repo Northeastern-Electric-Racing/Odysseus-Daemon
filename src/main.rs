@@ -12,7 +12,6 @@ use odysseus_daemon::{
     logger::logger_manager,
     net::network_scraper,
     numerical::collect_data,
-    playback_data,
     visual::{SavePipelineOpts, run_save_pipeline},
     zenoh_handler::ZenohProcessor,
 };
@@ -184,7 +183,7 @@ async fn main() {
 
     // create wildcard zenoh channel only if a consumer of all messages is enabled
     let (zenoh_recv_tx, zenoh_recv_rx) = if cli.logger || cli.color {
-        let (tx, rx) = broadcast::channel::<playback_data::PlaybackData>(1000);
+        let (tx, rx) = broadcast::channel::<PublishableMessage>(1000);
         (Some(tx), Some(rx))
     } else {
         (None, None)

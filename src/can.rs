@@ -72,7 +72,7 @@ async fn get_stats(
     {
         ret.push(PublishableMessage {
             topic: frames_topic.to_string(),
-            data: vec![fl],
+            data: fl,
             unit: "frames/s".to_string(),
             time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64,
         });
@@ -82,7 +82,7 @@ async fn get_stats(
     {
         ret.push(PublishableMessage {
             topic: bits_topic.to_string(),
-            data: vec![fl],
+            data: fl,
             unit: "bits/s".to_string(),
             time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64,
         });
@@ -92,7 +92,7 @@ async fn get_stats(
         if let Ok(fl) = res.parse::<f32>() {
             ret.push(PublishableMessage {
                 topic: util_topc.to_string(),
-                data: vec![fl / 100f32],
+                data: fl / 100f32,
                 unit: "%".to_string(),
                 time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64,
             });
