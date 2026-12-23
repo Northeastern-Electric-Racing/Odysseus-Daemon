@@ -34,7 +34,7 @@ pub async fn network_scraper(
 
         let msg = PublishableMessage {
             topic: format!("{base_name}/{iface}/tx_bytes"),
-            data: vec![],
+            data: 0f32,
             unit: "bytes/s".to_string(),
             time: 0,
         };
@@ -45,7 +45,7 @@ pub async fn network_scraper(
 
         let msg = PublishableMessage {
             topic: format!("{base_name}/{iface}/rx_bytes"),
-            data: vec![],
+            data: 0f32,
             unit: "bytes/s".to_string(),
             time: 0,
         };
@@ -56,7 +56,7 @@ pub async fn network_scraper(
 
         let msg = PublishableMessage {
             topic: format!("{base_name}/{iface}/rx_errors"),
-            data: vec![],
+            data: 0f32,
             unit: "bytes".to_string(),
             time: 0,
         };
@@ -67,7 +67,7 @@ pub async fn network_scraper(
 
         let msg = PublishableMessage {
             topic: format!("{base_name}/{iface}/tx_errors"),
-            data: vec![],
+            data: 0f32,
             unit: "bytes".to_string(),
             time: 0,
         };
@@ -106,9 +106,9 @@ async fn handle_tick(send_list: &mut [NetMeasurement]) -> Result<(), std::io::Er
                 "Debug write {} - {} / {:?} - {:?}",
                 edit.1, old, edit.0, old_time
             );
-            vec![((edit.1 - old) as f32 / (edit.0 - old_time).as_secs_f32())]
+            (edit.1 - old) as f32 / (edit.0 - old_time).as_secs_f32()
         } else {
-            vec![res as f32]
+            res as f32
         };
         item.1.time = UNIX_EPOCH.elapsed().unwrap().as_micros() as u64;
     }

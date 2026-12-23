@@ -65,7 +65,7 @@ async fn handle_tick(
     {
         send.push(PublishableMessage {
             topic: rssi_topic.clone(),
-            data: vec![fl],
+            data: fl,
             unit: "dBm".to_string(),
             time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64,
         })
@@ -91,7 +91,7 @@ async fn handle_tick(
         {
             send.push(PublishableMessage {
                 topic: mcs_topic_rx.clone(),
-                data: vec![fl],
+                data: fl,
                 unit: "".to_string(),
                 time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64,
             });
@@ -102,7 +102,7 @@ async fn handle_tick(
         {
             send.push(PublishableMessage {
                 topic: mcs_topic_tx.to_string(),
-                data: vec![fl],
+                data: fl,
                 unit: "".to_string(),
                 time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64,
             })

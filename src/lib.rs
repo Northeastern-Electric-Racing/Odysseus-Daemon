@@ -25,7 +25,7 @@ pub mod serverdata;
 #[derive(std::fmt::Debug, Clone)]
 pub struct PublishableMessage {
     pub topic: String,
-    pub data: Vec<f32>,
+    pub data: f32,
     pub unit: String,
     pub time: u64,
 }

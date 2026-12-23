@@ -5,7 +5,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use protobuf::{Message, SpecialFields};
+use protobuf::Message;
 use tokio::sync::{broadcast, mpsc::Receiver, watch::Sender};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, trace, warn};
@@ -13,7 +13,7 @@ use zenoh::{Config, Session, bytes::Encoding, sample::Sample};
 
 use crate::{
     HV_EN_TOPIC, HVTransition, MUTE_EN_TOPIC, PublishableMessage, SAVE_LOCATION, SEND_LOGGER_DATA,
-    SEND_SERIAL_DATA, SEND_VIDEO_DATA, playback_data, serverdata, uploader::upload_files,
+    SEND_SERIAL_DATA, SEND_VIDEO_DATA, serverdata, uploader::upload_files,
 };
 
 /// The root of all data topics on the wire, structured as `NER_DATA/<Node Name>/...`.
@@ -34,7 +34,7 @@ pub struct ZenohProcessor {
     hv_stat_send: Sender<HVTransition>,
     augment_hv_on: bool,
     mute_stat_send: Sender<bool>,
-    zenoh_recv_tx: Option<broadcast::Sender<playback_data::PlaybackData>>,
+    zenoh_recv_tx: Option<broadcast::Sender<PublishableMessage>>,
     scylla_url: Option<String>,
     session: Session,
 }
@@ -48,7 +48,7 @@ impl ZenohProcessor {
         hv_stat_send: Sender<HVTransition>,
         augment_hv_on: bool,
         mute_stat_send: Sender<bool>,
-        zenoh_recv_tx: Option<broadcast::Sender<playback_data::PlaybackData>>,
+        zenoh_recv_tx: Option<broadcast::Sender<PublishableMessage>>,
         conf_path: PathBuf,
         scylla_url: Option<String>,
     ) -> ZenohProcessor {
@@ -82,7 +82,8 @@ impl ZenohProcessor {
 
         Some(PublishableMessage {
             topic: topic.to_string(),
-            data: res.values,
+            // TODO: proto still carries a list, only the first value is used
+            data: *res.values.first()?,
             unit: res.unit,
             time: res.time_us,
         })
@@ -93,7 +94,7 @@ impl ZenohProcessor {
             warn!("Could not deserialize Zenoh incoming!");
             return;
         };
-        let val = *msg.data.first().unwrap_or(&-1f32) as u8;
+        let val = msg.data as u8;
         match msg.topic.as_str() {
             HV_EN_TOPIC => {
                 if !self.augment_hv_on {
@@ -167,13 +168,7 @@ impl ZenohProcessor {
         }
         // if using it, send all zenoh messages to data logger (and other consumers)
         if let Some(ref recv) = self.zenoh_recv_tx
-            && let Err(err) = recv.send(playback_data::PlaybackData {
-                topic: msg.topic.to_string(),
-                values: msg.data,
-                unit: msg.unit,
-                time_us: msg.time,
-                special_fields: SpecialFields::new(),
-            })
+            && let Err(err) = recv.send(msg)
         {
             warn!("Error sending message received! {}", err);
         }
@@ -223,7 +218,7 @@ impl ZenohProcessor {
                     trace!("Sending {:?}", sendable);
                     let mut payload = serverdata::ServerData::new();
                     payload.unit = sendable.unit.to_string();
-                    payload.values = sendable.data;
+                    payload.values = vec![sendable.data];
                     payload.time_us =  sendable.time;
                     let Ok(bytes) = protobuf::Message::write_to_bytes(&payload) else {
                         warn!("Failed to serialize protobuf message!");

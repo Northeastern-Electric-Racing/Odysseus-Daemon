@@ -20,13 +20,13 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use crate::{HVTransition, SAVE_LOCATION, playback_data};
+use crate::{HVTransition, PublishableMessage, SAVE_LOCATION, playback_data};
 
 /// runs the mute/unmute functionality
 /// Takes in a receiver of all Zenoh messages
 pub async fn logger_manager(
     cancel_token: CancellationToken,
-    mut zenoh_recv_rx: tokio::sync::broadcast::Receiver<playback_data::PlaybackData>,
+    mut zenoh_recv_rx: tokio::sync::broadcast::Receiver<PublishableMessage>,
     mut hv_stat_recv: tokio::sync::watch::Receiver<HVTransition>,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     let mut writer: Option<BufWriter<File>> = None;
@@ -75,6 +75,13 @@ pub async fn logger_manager(
 
                 match msg  {
                     Ok(msg) => {
+                        let msg = playback_data::PlaybackData {
+                            topic: msg.topic,
+                            unit: msg.unit,
+                            time_us: msg.time,
+                            values: vec![msg.data],
+                            ..Default::default()
+                        };
                         if let Some(writ) = writer.as_mut()
                             && let Err(err) = writ.write(&msg.write_length_delimited_to_bytes().unwrap()).await {
                                 warn!("Could not write to log! {}", err);
