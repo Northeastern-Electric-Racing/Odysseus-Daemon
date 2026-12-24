@@ -18,7 +18,7 @@ use tokio_util::{
 };
 use tracing::{debug, info, trace, warn};
 
-use crate::PublishableMessage;
+use crate::{PublishableData, PublishableMessage};
 
 /// changes settings and sends GPS data
 pub async fn gps_manager(
@@ -164,7 +164,7 @@ fn parse_tpv(tpv: Tpv, time: u64) -> Vec<PublishableMessage> {
 
     ret.push(PublishableMessage {
         topic: MODE.to_string(),
-        data: tpv.mode as usize as f32,
+        data: PublishableData::ValI(tpv.mode as i32),
         unit: "enum".to_string(),
         time,
     });
@@ -172,7 +172,7 @@ fn parse_tpv(tpv: Tpv, time: u64) -> Vec<PublishableMessage> {
     if let Some(tpv_speed) = tpv.speed {
         ret.push(PublishableMessage {
             topic: SPEED.to_string(),
-            data: tpv_speed,
+            data: PublishableData::ValF(tpv_speed),
             unit: "knot".to_string(),
             time,
         });
@@ -183,13 +183,13 @@ fn parse_tpv(tpv: Tpv, time: u64) -> Vec<PublishableMessage> {
     {
         ret.push(PublishableMessage {
             topic: LAT.to_string(),
-            data: lat as f32,
+            data: PublishableData::ValF(lat as f32),
             unit: "coordinate".to_string(),
             time,
         });
         ret.push(PublishableMessage {
             topic: LON.to_string(),
-            data: lon as f32,
+            data: PublishableData::ValF(lon as f32),
             unit: "coordinate".to_string(),
             time,
         });
@@ -198,7 +198,7 @@ fn parse_tpv(tpv: Tpv, time: u64) -> Vec<PublishableMessage> {
     if let Some(tpv_alt_hae) = tpv.alt_hae {
         ret.push(PublishableMessage {
             topic: ALT.to_string(),
-            data: tpv_alt_hae,
+            data: PublishableData::ValF(tpv_alt_hae),
             unit: "meter".to_string(),
             time,
         });
@@ -211,7 +211,7 @@ fn parse_pps(pps: Pps, time: u64) -> Vec<PublishableMessage> {
     if let Some(pps_precision) = pps.precision {
         vec![PublishableMessage {
             topic: PPS.to_string(),
-            data: pps_precision,
+            data: PublishableData::ValF(pps_precision),
             unit: "NTP precison".to_string(),
             time,
         }]
