@@ -507,17 +507,18 @@ fn calculate_settings(mode: &mut WheelMode, last_settings: &Settings) -> Option<
 /// Returns whether existing settings should be reset
 fn handle_recv_msg(msg: PublishableMessage, brightness: &mut u8, mode: &mut WheelMode) -> bool {
     // handle following
+    let data = msg.data.as_f32();
     match mode {
         WheelMode::Demo1(_) => (),
         WheelMode::Demo2(_) => (),
         WheelMode::Follower(settings) => {
             let mut updated = false;
             if msg.topic == settings.lr.topic {
-                settings.lr_val = msg.data;
+                settings.lr_val = data;
                 updated = true;
             }
             if msg.topic == settings.color.topic {
-                settings.color_val = msg.data;
+                settings.color_val = data;
                 updated = true;
             }
             if updated {
@@ -526,28 +527,27 @@ fn handle_recv_msg(msg: PublishableMessage, brightness: &mut u8, mode: &mut Whee
         }
         WheelMode::BipolarFollower(settings) => {
             if msg.topic == settings.item.topic {
-                settings.val = msg.data;
+                settings.val = data;
                 return false;
             }
         }
     }
     match msg.topic.as_str() {
         "NERO/Control/LEDBrightness" => {
-            let val = msg.data;
-            if !(0.0f32..=1.0f32).contains(&val) {
-                warn!("Invalid brightness value: {}", val);
+            if !(0.0f32..=1.0f32).contains(&data) {
+                warn!("Invalid brightness value: {}", data);
                 return false;
             }
-            *brightness = (val * 255.0f32) as u8;
+            *brightness = (data * 255.0f32) as u8;
             false
         }
         MODE_TOPIC => {
-            *mode = WheelMode::from_settings(msg.data as u8);
+            *mode = WheelMode::from_settings(data as u8);
             info!("Switching color controller to mode: {:?}", mode);
             true
         }
         MODE_FOLLOWER_LR_TOPIC | MODE_FOLLOWER_COLOR_TOPIC => {
-            let idex = msg.data as usize;
+            let idex = data as usize;
             // keep the other half of an existing follower, otherwise use the same item for both
             let (lr, color) = match mode {
                 WheelMode::Follower(settings) => (settings.lr_idex, settings.color_idex),
@@ -564,7 +564,7 @@ fn handle_recv_msg(msg: PublishableMessage, brightness: &mut u8, mode: &mut Whee
         }
         MODE_BIPOLAR_FOLLOWER_TOPIC => {
             *mode = WheelMode::BipolarFollower(
-                BipolarFollowerSettings::to_bipolar_follower_settings(msg.data as usize),
+                BipolarFollowerSettings::to_bipolar_follower_settings(data as usize),
             );
             info!("Switching color controller to mode: {:?}", mode);
             true

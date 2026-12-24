@@ -21,11 +21,23 @@ pub mod visual;
 pub mod playback_data;
 pub mod serverdata;
 
+pub type PublishableData = serverdata::server_data::Data;
+
+impl PublishableData {
+    /// The value as a float, converting integers
+    pub fn as_f32(&self) -> f32 {
+        match *self {
+            Self::ValF(f) => f,
+            Self::ValI(i) => i as f32,
+        }
+    }
+}
+
 /// A message to be sent
 #[derive(std::fmt::Debug, Clone)]
 pub struct PublishableMessage {
     pub topic: String,
-    pub data: f32,
+    pub data: PublishableData,
     pub unit: String,
     pub time: u64,
 }
@@ -60,3 +72,20 @@ pub const SEND_SERIAL_DATA: &str = "Scylla/Serial/Send";
 ///pub const SEND_
 /// The save location for all files
 pub static SAVE_LOCATION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+impl From<serverdata::server_data::Data> for playback_data::playback_data::Data {
+    fn from(value: serverdata::server_data::Data) -> Self {
+        match value {
+            serverdata::server_data::Data::ValF(f) => playback_data::playback_data::Data::ValF(f),
+            serverdata::server_data::Data::ValI(i) => playback_data::playback_data::Data::ValI(i),
+        }
+    }
+}
+impl From<playback_data::playback_data::Data> for serverdata::server_data::Data {
+    fn from(value: playback_data::playback_data::Data) -> Self {
+        match value {
+            playback_data::playback_data::Data::ValF(f) => serverdata::server_data::Data::ValF(f),
+            playback_data::playback_data::Data::ValI(i) => serverdata::server_data::Data::ValI(i),
+        }
+    }
+}

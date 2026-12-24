@@ -20,7 +20,7 @@ use tracing::{debug, warn};
 
 use socketcan::{CanFrame, EmbeddedFrame, StandardId};
 
-use crate::PublishableMessage;
+use crate::{PublishableData, PublishableMessage};
 
 const CAN_ID: u16 = 0x630;
 
@@ -92,13 +92,13 @@ pub async fn collect_daq(
                     .enumerate()
                     .map(|(i, idx)| PublishableMessage {
                         topic: format!("TPU/DAQ/Shockpots/{}", i + 1),
-                        data: conv_shock(*clean_res.get(*idx).unwrap()),
+                        data: PublishableData::ValF(conv_shock(*clean_res.get(*idx).unwrap())),
                         unit: "in".to_string(),
                         time,
                     })
                     .collect();
                 msgs.push(
-                    PublishableMessage { topic: "TPU/DAQ/SteringAngle".to_string(), data: conv_wheel(*clean_res.get(6).unwrap()), unit: "V".to_string(), time });
+                    PublishableMessage { topic: "TPU/DAQ/SteringAngle".to_string(), data: PublishableData::ValF(conv_wheel(*clean_res.get(6).unwrap())), unit: "V".to_string(), time });
                 (msgs, vec![CanFrame::new(StandardId::new(CAN_ID).expect("Failed to create standard id!"),
                 &(conv_wheel(*clean_res.get(6).unwrap())).to_be_bytes()).expect("Failed to create CAN frame!")])
             } // NOTE: CAN Frame currently only sends wheel sensor data in big endian
