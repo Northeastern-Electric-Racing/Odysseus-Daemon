@@ -82,8 +82,7 @@ impl ZenohProcessor {
 
         Some(PublishableMessage {
             topic: topic.to_string(),
-            // TODO: proto still carries a list, only the first value is used
-            data: *res.values.first()?,
+            data: res.data?,
             unit: res.unit,
             time: res.time_us,
         })
@@ -94,7 +93,7 @@ impl ZenohProcessor {
             warn!("Could not deserialize Zenoh incoming!");
             return;
         };
-        let val = msg.data as u8;
+        let val = msg.data.as_f32() as u8;
         match msg.topic.as_str() {
             HV_EN_TOPIC => {
                 if !self.augment_hv_on {
@@ -218,7 +217,7 @@ impl ZenohProcessor {
                     trace!("Sending {:?}", sendable);
                     let mut payload = serverdata::ServerData::new();
                     payload.unit = sendable.unit.to_string();
-                    payload.values = vec![sendable.data];
+                    payload.data = Some(sendable.data);
                     payload.time_us =  sendable.time;
                     let Ok(bytes) = protobuf::Message::write_to_bytes(&payload) else {
                         warn!("Failed to serialize protobuf message!");

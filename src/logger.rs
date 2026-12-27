@@ -79,7 +79,7 @@ pub async fn logger_manager(
                             topic: msg.topic,
                             unit: msg.unit,
                             time_us: msg.time,
-                            values: vec![msg.data],
+                            data: Some(msg.data.into()),
                             ..Default::default()
                         };
                         if let Some(writ) = writer.as_mut()

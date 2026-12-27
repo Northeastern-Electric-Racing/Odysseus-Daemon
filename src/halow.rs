@@ -9,6 +9,7 @@
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
+use crate::PublishableData;
 use crate::PublishableMessage;
 use regex::Regex;
 use tokio::process::Command;
@@ -65,7 +66,7 @@ async fn handle_tick(
     {
         send.push(PublishableMessage {
             topic: rssi_topic.clone(),
-            data: fl,
+            data: PublishableData::ValF(fl),
             unit: "dBm".to_string(),
             time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64,
         })
@@ -91,7 +92,7 @@ async fn handle_tick(
         {
             send.push(PublishableMessage {
                 topic: mcs_topic_rx.clone(),
-                data: fl,
+                data: PublishableData::ValF(fl),
                 unit: "".to_string(),
                 time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64,
             });
@@ -102,7 +103,7 @@ async fn handle_tick(
         {
             send.push(PublishableMessage {
                 topic: mcs_topic_tx.to_string(),
-                data: fl,
+                data: PublishableData::ValF(fl),
                 unit: "".to_string(),
                 time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64,
             })

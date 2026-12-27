@@ -6,7 +6,7 @@
 use std::process::Stdio;
 use std::time::UNIX_EPOCH;
 
-use crate::PublishableMessage;
+use crate::{PublishableData, PublishableMessage};
 use tokio::{io::AsyncBufReadExt, sync::mpsc::Sender};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, trace, warn};
@@ -72,7 +72,7 @@ async fn get_stats(
     {
         ret.push(PublishableMessage {
             topic: frames_topic.to_string(),
-            data: fl,
+            data: PublishableData::ValF(fl),
             unit: "frames/s".to_string(),
             time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64,
         });
@@ -82,7 +82,7 @@ async fn get_stats(
     {
         ret.push(PublishableMessage {
             topic: bits_topic.to_string(),
-            data: fl,
+            data: PublishableData::ValF(fl),
             unit: "bits/s".to_string(),
             time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64,
         });
@@ -92,7 +92,7 @@ async fn get_stats(
         if let Ok(fl) = res.parse::<f32>() {
             ret.push(PublishableMessage {
                 topic: util_topc.to_string(),
-                data: fl / 100f32,
+                data: PublishableData::ValF(fl / 100f32),
                 unit: "%".to_string(),
                 time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64,
             });

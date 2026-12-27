@@ -18,7 +18,7 @@ use tokio::sync::mpsc::Sender;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, trace, warn};
 
-use crate::PublishableMessage;
+use crate::{PublishableData, PublishableMessage};
 
 /// sender of the messages
 pub async fn collect_data(
@@ -82,7 +82,7 @@ pub async fn collect_data(
                     }
                 };
 
-                vec![PublishableMessage{ topic: TOPIC.to_string(), data: value.unwrap(), unit: UNIT.to_string(),time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64 }]
+                vec![PublishableMessage{ topic: TOPIC.to_string(), data: PublishableData::ValF(value.unwrap()), unit: UNIT.to_string(),time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64 }]
 
             }
             _ = cpu_usage_int.tick() => {
@@ -104,8 +104,8 @@ pub async fn collect_data(
                 trace!("Using process: {:?}", process.name());
 
                 vec![
-                    PublishableMessage{ topic: TOPIC_C.to_string(), data: sys.global_cpu_usage(), unit: UNIT_C.to_string(), time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64 },
-                PublishableMessage{ topic: TOPIC_B.to_string(), data: process.cpu_usage(), unit: UNIT_B.to_string(), time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64 }]
+                    PublishableMessage{ topic: TOPIC_C.to_string(), data: PublishableData::ValF(sys.global_cpu_usage()), unit: UNIT_C.to_string(), time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64 },
+                PublishableMessage{ topic: TOPIC_B.to_string(), data: PublishableData::ValF(process.cpu_usage()), unit: UNIT_B.to_string(), time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64 }]
             },
             _ = mem_avail_int.tick() => {
                 const TOPIC: &str = "TPU/OnBoard/MemAvailable";
@@ -113,7 +113,7 @@ pub async fn collect_data(
 
                 sys.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
 
-                vec![PublishableMessage { topic: TOPIC.to_string(), data: sys.free_memory() as f32 / 1e6, unit: UNIT.to_string(), time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64}]
+                vec![PublishableMessage { topic: TOPIC.to_string(), data: PublishableData::ValF(sys.free_memory() as f32 / 1e6), unit: UNIT.to_string(), time: UNIX_EPOCH.elapsed().unwrap().as_micros() as u64}]
             }
         };
         for msg in msgs {
