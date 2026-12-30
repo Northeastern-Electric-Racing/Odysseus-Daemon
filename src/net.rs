@@ -21,7 +21,7 @@ type NetMeasurement = (PathBuf, PublishableMessage, Option<(Instant, u32)>);
 
 pub async fn network_scraper(
     cancel_token: CancellationToken,
-    mqtt_sender_tx: Sender<PublishableMessage>,
+    zenoh_sender_tx: Sender<PublishableMessage>,
     base_name: String,
     network_ifaces: Vec<String>,
 ) {
@@ -34,7 +34,7 @@ pub async fn network_scraper(
 
         let msg = PublishableMessage {
             topic: format!("{base_name}/{iface}/tx_bytes"),
-            data: vec![],
+            data: 0f32,
             unit: "bytes/s".to_string(),
             time: 0,
         };
@@ -45,7 +45,7 @@ pub async fn network_scraper(
 
         let msg = PublishableMessage {
             topic: format!("{base_name}/{iface}/rx_bytes"),
-            data: vec![],
+            data: 0f32,
             unit: "bytes/s".to_string(),
             time: 0,
         };
@@ -56,7 +56,7 @@ pub async fn network_scraper(
 
         let msg = PublishableMessage {
             topic: format!("{base_name}/{iface}/rx_errors"),
-            data: vec![],
+            data: 0f32,
             unit: "bytes".to_string(),
             time: 0,
         };
@@ -67,7 +67,7 @@ pub async fn network_scraper(
 
         let msg = PublishableMessage {
             topic: format!("{base_name}/{iface}/tx_errors"),
-            data: vec![],
+            data: 0f32,
             unit: "bytes".to_string(),
             time: 0,
         };
@@ -86,7 +86,7 @@ pub async fn network_scraper(
                     warn!("Error trying to read net statistics: {}", err);
                     continue;
                 }
-                handle_sends(&send_list, &mqtt_sender_tx).await;
+                handle_sends(&send_list, &zenoh_sender_tx).await;
             }
         }
     }
@@ -106,9 +106,9 @@ async fn handle_tick(send_list: &mut [NetMeasurement]) -> Result<(), std::io::Er
                 "Debug write {} - {} / {:?} - {:?}",
                 edit.1, old, edit.0, old_time
             );
-            vec![((edit.1 - old) as f32 / (edit.0 - old_time).as_secs_f32())]
+            (edit.1 - old) as f32 / (edit.0 - old_time).as_secs_f32()
         } else {
-            vec![res as f32]
+            res as f32
         };
         item.1.time = UNIX_EPOCH.elapsed().unwrap().as_micros() as u64;
     }
@@ -118,11 +118,11 @@ async fn handle_tick(send_list: &mut [NetMeasurement]) -> Result<(), std::io::Er
 
 async fn handle_sends(
     send_list: &Vec<NetMeasurement>,
-    mqtt_sender_tx: &Sender<PublishableMessage>,
+    zenoh_sender_tx: &Sender<PublishableMessage>,
 ) {
     for item in send_list {
-        if let Err(err) = mqtt_sender_tx.send(item.1.clone()).await {
-            warn!("Error putting message in MQTT queue for net: {} ", err);
+        if let Err(err) = zenoh_sender_tx.send(item.1.clone()).await {
+            warn!("Error putting message in Zenoh queue: {} ", err);
         }
     }
 }

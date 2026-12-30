@@ -3,7 +3,7 @@
 //! Beta
 //!
 //! Requires:
-//!  - Sending MQTT messages
+//!  - Sending Zenoh messages
 //!  - A GPSd instance running at default port
 
 use std::{error::Error, time::UNIX_EPOCH};
@@ -23,7 +23,7 @@ use crate::PublishableMessage;
 /// changes settings and sends GPS data
 pub async fn gps_manager(
     cancel_token: CancellationToken,
-    mqtt_sender_tx: Sender<PublishableMessage>,
+    zenoh_sender_tx: Sender<PublishableMessage>,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     // lets create some GPS
     let stream = TcpStream::connect("127.0.0.1:2947").await?;
@@ -45,7 +45,7 @@ pub async fn gps_manager(
                         match msg {
                             Ok(msg) => {
                                 if let Some(data) = handle_gps_msg(msg).await {
-                                    send_gps_data(data, &mqtt_sender_tx, time).await;
+                                    send_gps_data(data, &zenoh_sender_tx, time).await;
                                 }
 
                             },
@@ -77,7 +77,7 @@ async fn handle_gps_msg(msg: String) -> Option<UnifiedResponse> {
 
 async fn send_gps_data(
     data: UnifiedResponse,
-    mqtt_sender_tx: &Sender<PublishableMessage>,
+    zenoh_sender_tx: &Sender<PublishableMessage>,
     time: u64,
 ) {
     let msgs = match data {
@@ -148,7 +148,7 @@ async fn send_gps_data(
     };
 
     for msg in msgs {
-        if let Err(e) = mqtt_sender_tx.send(msg).await {
+        if let Err(e) = zenoh_sender_tx.send(msg).await {
             warn!("Error sending GPS message: {}", e);
         }
     }
@@ -156,14 +156,15 @@ async fn send_gps_data(
 
 const MODE: &str = "TPU/GPS/Mode";
 const SPEED: &str = "TPU/GPS/GroundSpeed";
-const COORDS: &str = "TPU/GPS/Location";
+const LAT: &str = "TPU/GPS/Latitude";
+const LON: &str = "TPU/GPS/Longitude";
 const ALT: &str = "TPU/GPS/Altitude";
 fn parse_tpv(tpv: Tpv, time: u64) -> Vec<PublishableMessage> {
     let mut ret = vec![];
 
     ret.push(PublishableMessage {
         topic: MODE.to_string(),
-        data: vec![tpv.mode as usize as f32],
+        data: tpv.mode as usize as f32,
         unit: "enum".to_string(),
         time,
     });
@@ -171,7 +172,7 @@ fn parse_tpv(tpv: Tpv, time: u64) -> Vec<PublishableMessage> {
     if let Some(tpv_speed) = tpv.speed {
         ret.push(PublishableMessage {
             topic: SPEED.to_string(),
-            data: vec![tpv_speed],
+            data: tpv_speed,
             unit: "knot".to_string(),
             time,
         });
@@ -181,8 +182,14 @@ fn parse_tpv(tpv: Tpv, time: u64) -> Vec<PublishableMessage> {
         && let Some(lon) = tpv.lon
     {
         ret.push(PublishableMessage {
-            topic: COORDS.to_string(),
-            data: vec![lat as f32, lon as f32],
+            topic: LAT.to_string(),
+            data: lat as f32,
+            unit: "coordinate".to_string(),
+            time,
+        });
+        ret.push(PublishableMessage {
+            topic: LON.to_string(),
+            data: lon as f32,
             unit: "coordinate".to_string(),
             time,
         });
@@ -191,7 +198,7 @@ fn parse_tpv(tpv: Tpv, time: u64) -> Vec<PublishableMessage> {
     if let Some(tpv_alt_hae) = tpv.alt_hae {
         ret.push(PublishableMessage {
             topic: ALT.to_string(),
-            data: vec![tpv_alt_hae],
+            data: tpv_alt_hae,
             unit: "meter".to_string(),
             time,
         });
@@ -204,7 +211,7 @@ fn parse_pps(pps: Pps, time: u64) -> Vec<PublishableMessage> {
     if let Some(pps_precision) = pps.precision {
         vec![PublishableMessage {
             topic: PPS.to_string(),
-            data: vec![pps_precision],
+            data: pps_precision,
             unit: "NTP precison".to_string(),
             time,
         }]

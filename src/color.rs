@@ -18,16 +18,16 @@
 //!
 //! Adding a new follower (so the lights follow a specific pattern)
 //! 1. Add it to `FollowerItemSettings::from_idex`, giving it its own index
-//!    (MQTT `NERO/Control/Mode` selects followers by this index)
+//!    (Zenoh `NERO/Control/Mode/Follower/LR` and `.../Color` select followers by this index)
 //! 2. To expose it as a `--color-mode` CLI/env default (not just reachable
-//!    over MQTT), add a variant to `DefaultWheelMode` and match it in
+//!    over Zenoh), add a variant to `DefaultWheelMode` and match it in
 //!    `DefaultWheelMode::into_wheel_mode`, pointing at the index from step 1
 //!
 //! Adding a new bipolar follower (single signed topic; solid color + LED
 //! count driven by sign/magnitude instead of a continuous gradient, e.g.
 //! motor current: green while discharging, blue while regenerating)
 //! 1. Add it to `BipolarFollowerItemSettings::from_idex`, giving it its own
-//!    index (MQTT `NERO/Control/Mode` mode 3 selects it by this index)
+//!    index (Zenoh `NERO/Control/Mode/BipolarFollower` selects it by this index)
 //! 2. To expose it as a `--color-mode` CLI/env default, add a variant to
 //!    `DefaultWheelMode` and match it in `DefaultWheelMode::into_wheel_mode`
 
@@ -40,7 +40,7 @@ use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, trace, warn};
 
-use crate::playback_data::PlaybackData;
+use crate::PublishableMessage;
 
 /// the number of leds (4 banks x 3 LEDs). Each LED is exactly one sysfs
 /// multi-led object.
@@ -51,6 +51,15 @@ const CALC_CYCLE_TIME: Duration = Duration::from_millis(10);
 /// max length of a value written to sysfs: "255 255 255" is 11 bytes
 const SYSFS_STR_LEN: usize = 12;
 type SysfsString = heapless::String<SYSFS_STR_LEN>;
+
+/// selects Demo1 (0) or Demo2 (1)
+const MODE_TOPIC: &str = "NERO/Control/Mode";
+/// switches to a follower, setting the left to right item to the given index
+const MODE_FOLLOWER_LR_TOPIC: &str = "NERO/Control/Mode/Follower/LR";
+/// switches to a follower, setting the color item to the given index
+const MODE_FOLLOWER_COLOR_TOPIC: &str = "NERO/Control/Mode/Follower/Color";
+/// switches to a bipolar follower with the given index
+const MODE_BIPOLAR_FOLLOWER_TOPIC: &str = "NERO/Control/Mode/BipolarFollower";
 
 /// a color for high level userspace passing off
 type WheelColor = Hsv<palette::encoding::Srgb, f32>;
@@ -143,6 +152,10 @@ struct FollowerSettings {
 
     pub lr_val: f32,
     pub color_val: f32,
+
+    /// the indexes used to build lr and color, see FollowerItemSettings::from_idex()
+    pub lr_idex: usize,
+    pub color_idex: usize,
 }
 
 impl FollowerSettings {
@@ -155,6 +168,9 @@ impl FollowerSettings {
 
             lr_val: lr.min,
             color_val: color.min,
+
+            lr_idex: a,
+            color_idex: b,
         }
     }
 }
@@ -219,7 +235,7 @@ enum WheelMode {
     Demo1(Demo1Vars),
     /// A RGB cycle through each LED
     Demo2(Demo2Vars),
-    /// A follower.  The first extra number defines the follower left to right, the 2nd defines the follower for coloring
+    /// A follower.  One item defines the follower left to right, the other defines the follower for coloring
     /// See FollowerItemSettings::from_idex()
     Follower(FollowerSettings),
     /// A follower driven by a single signed value: LED count grows outward
@@ -229,36 +245,14 @@ enum WheelMode {
 }
 
 impl WheelMode {
-    /// Convert from the MQTT settings to a valid Wheel Mode
+    /// Convert from the Zenoh settings to a valid Wheel Mode
     /// If an invalid setting is passed in wheel mode is reset to Demo1
-    fn from_settings(value: u8, extra_data: &[f32]) -> Self {
+    /// Followers are selected via their own topics, see `MODE_FOLLOWER_*_TOPIC`
+    fn from_settings(value: u8) -> Self {
         match value {
             0 => Self::Demo1(Demo1Vars::default()),
             1 => Self::Demo2(Demo2Vars::default()),
-            2 => {
-                if extra_data.len() < 2 {
-                    warn!("Invalid mode, switching to demo 1!");
-                    Self::Demo1(Demo1Vars::default())
-                } else {
-                    // Follower takes in two indexes from FollowerItemSettings to determine reactivity
-                    Self::Follower(FollowerSettings::to_follower_settings(
-                        *extra_data.first().unwrap() as usize,
-                        *extra_data.get(1).unwrap() as usize,
-                    ))
-                }
-            }
-            3 => {
-                if extra_data.is_empty() {
-                    warn!("Invalid mode, switching to demo 1!");
-                    Self::Demo1(Demo1Vars::default())
-                } else {
-                    // BipolarFollower takes in one index from BipolarFollowerItemSettings
-                    Self::BipolarFollower(BipolarFollowerSettings::to_bipolar_follower_settings(
-                        *extra_data.first().unwrap() as usize,
-                    ))
-                }
-            }
-            4.. => {
+            2.. => {
                 warn!("Invalid mode, switching to demo 1!");
                 Self::Demo1(Demo1Vars::default())
             }
@@ -267,7 +261,7 @@ impl WheelMode {
 }
 
 /// The default wheel mode to boot the color controller into, before any
-/// `NERO/Control/Mode` command has been received over MQTT.
+/// `NERO/Control/Mode` command has been received over Zenoh.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, Default)]
 pub enum DefaultWheelMode {
     /// A hue sweep of HSV on a loop
@@ -513,27 +507,23 @@ fn calculate_settings(mode: &mut WheelMode, last_settings: &Settings) -> Option<
     }
 }
 
-/// Handle recieving a MQTT message, which could either do nothing or
+/// Handle recieving a Zenoh message, which could either do nothing or
 /// mutate the brightness or mode.
 ///
 /// Returns whether existing settings should be reset
-fn handle_recv_msg(msg: PlaybackData, brightness: &mut u8, mode: &mut WheelMode) -> bool {
+fn handle_recv_msg(msg: PublishableMessage, brightness: &mut u8, mode: &mut WheelMode) -> bool {
     // handle following
     match mode {
         WheelMode::Demo1(_) => (),
         WheelMode::Demo2(_) => (),
         WheelMode::Follower(settings) => {
             let mut updated = false;
-            if msg.topic == settings.lr.topic
-                && let Some(val) = msg.values.first()
-            {
-                settings.lr_val = *val;
+            if msg.topic == settings.lr.topic {
+                settings.lr_val = msg.data;
                 updated = true;
             }
-            if msg.topic == settings.color.topic
-                && let Some(val) = msg.values.first()
-            {
-                settings.color_val = *val;
+            if msg.topic == settings.color.topic {
+                settings.color_val = msg.data;
                 updated = true;
             }
             if updated {
@@ -541,33 +531,47 @@ fn handle_recv_msg(msg: PlaybackData, brightness: &mut u8, mode: &mut WheelMode)
             }
         }
         WheelMode::BipolarFollower(settings) => {
-            if msg.topic == settings.item.topic
-                && let Some(val) = msg.values.first()
-            {
-                settings.val = *val;
+            if msg.topic == settings.item.topic {
+                settings.val = msg.data;
                 return false;
             }
         }
     }
     match msg.topic.as_str() {
         "NERO/Control/LEDBrightness" => {
-            let Some(val) = msg.values.first() else {
-                warn!("Empty brightness command");
-                return false;
-            };
-            if *val < 0.0f32 || *val > 1.0f32 {
+            let val = msg.data;
+            if !(0.0f32..=1.0f32).contains(&val) {
                 warn!("Invalid brightness value: {}", val);
                 return false;
             }
             *brightness = (val * 255.0f32) as u8;
             false
         }
-        "NERO/Control/Mode" => {
-            let Some(val) = msg.values.first() else {
-                warn!("Empty mode command!");
-                return false;
+        MODE_TOPIC => {
+            *mode = WheelMode::from_settings(msg.data as u8);
+            info!("Switching color controller to mode: {:?}", mode);
+            true
+        }
+        MODE_FOLLOWER_LR_TOPIC | MODE_FOLLOWER_COLOR_TOPIC => {
+            let idex = msg.data as usize;
+            // keep the other half of an existing follower, otherwise use the same item for both
+            let (lr, color) = match mode {
+                WheelMode::Follower(settings) => (settings.lr_idex, settings.color_idex),
+                _ => (idex, idex),
             };
-            *mode = WheelMode::from_settings(*val as u8, &msg.values[1..]);
+            let (lr, color) = if msg.topic == MODE_FOLLOWER_LR_TOPIC {
+                (idex, color)
+            } else {
+                (lr, idex)
+            };
+            *mode = WheelMode::Follower(FollowerSettings::to_follower_settings(lr, color));
+            info!("Switching color controller to mode: {:?}", mode);
+            true
+        }
+        MODE_BIPOLAR_FOLLOWER_TOPIC => {
+            *mode = WheelMode::BipolarFollower(
+                BipolarFollowerSettings::to_bipolar_follower_settings(msg.data as usize),
+            );
             info!("Switching color controller to mode: {:?}", mode);
             true
         }
@@ -577,7 +581,7 @@ fn handle_recv_msg(msg: PlaybackData, brightness: &mut u8, mode: &mut WheelMode)
 
 pub async fn color_controller(
     cancel_token: CancellationToken,
-    mut mqtt_recv_rx: broadcast::Receiver<PlaybackData>,
+    mut zenoh_recv_rx: broadcast::Receiver<PublishableMessage>,
     default_mode: DefaultWheelMode,
 ) {
     // cache the paths for quick reuse here, because building a Path is zero cost but also I am afraid
@@ -622,7 +626,7 @@ pub async fn color_controller(
                     }
                 }
             },
-            Ok(msg) = mqtt_recv_rx.recv() => {
+            Ok(msg) = zenoh_recv_rx.recv() => {
                 if handle_recv_msg(msg, &mut current_brightness, &mut current_mode) {
                     last_settings = all_off();
                 }
