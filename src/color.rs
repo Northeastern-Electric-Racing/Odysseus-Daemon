@@ -6,6 +6,8 @@
 //! Requires:
 //!  - Getting LED topic signal
 //!  - SYSFS interface for LEDs as configured in Odysseus
+//!    (odysseus_tree/board/wheel lp5009 overlay: 4x LP5009, 3 RGB LEDs each,
+//!    one sysfs multi-led object per physical LED)
 //!
 //! Adding a new LED mode:
 //! 1. Add it to `WheelMode`
@@ -40,17 +42,25 @@ use tracing::{debug, info, trace, warn};
 
 use crate::playback_data::PlaybackData;
 
-/// the number of leds
-const LED_BANK_SIZE_REAL: usize = 9;
-/// the number of sysfs multi-led objects
-const LED_BANK_SIZE_FUCKED: usize = 12;
+/// the number of leds (4 banks x 3 LEDs). Each LED is exactly one sysfs
+/// multi-led object.
+const LED_BANK_SIZE_REAL: usize = 12;
 /// the cycle time the color algorithms are recomputed
 const CALC_CYCLE_TIME: Duration = Duration::from_millis(10);
+
+/// max length of a value written to sysfs: "255 255 255" is 11 bytes
+const SYSFS_STR_LEN: usize = 12;
+type SysfsString = heapless::String<SYSFS_STR_LEN>;
 
 /// a color for high level userspace passing off
 type WheelColor = Hsv<palette::encoding::Srgb, f32>;
 /// the array of colors to make each LED in the banl
 type Settings = [WheelColor; LED_BANK_SIZE_REAL];
+
+/// all LEDs off
+fn all_off() -> Settings {
+    [Hsv::new(0.0, 0.0, 0.0); LED_BANK_SIZE_REAL]
+}
 
 #[derive(Default, Debug)]
 struct Demo1Vars {
@@ -288,50 +298,46 @@ impl DefaultWheelMode {
     }
 }
 
-/// The registers to write to and how many 8 bit values they take up
-const LED_BANK_WRITE_LISTINGS: [(&str, usize); LED_BANK_SIZE_FUCKED] = [
-    ("/sys/class/leds/l0:1/", 2),
-    ("/sys/class/leds/l2:4/", 3),
-    ("/sys/class/leds/l5:6/", 2),
-    ("/sys/class/leds/l7:8/", 2),
-    ("/sys/class/leds/l9:11/", 3),
-    ("/sys/class/leds/l12:13/", 2),
-    ("/sys/class/leds/l14:15/", 2),
-    ("/sys/class/leds/l16:17/", 2),
-    ("/sys/class/leds/m0:1/", 2),
-    ("/sys/class/leds/m2:4/", 3),
-    ("/sys/class/leds/m5:6/", 2),
-    ("/sys/class/leds/m7:8/", 2),
+/// The sysfs multi-led objects, one per physical LED, in physical order
+/// (index 0 = leftmost). Names come from the `label`s in the Odysseus overlay.
+///
+/// On the PCB each bank's LEDs sit right-to-left relative to the chip's
+/// output order: left to right a bank reads D5 (LED_3, OUT6-8),
+/// D3 (LED_2, OUT3-5), D4 (LED_1, OUT0-2). So within each bank the
+/// order here is led2, led1, led0.
+/// Banks left to right: A, B, C, D = LedBank0, 1, 2, 3.
+const LED_BANK_WRITE_LISTINGS: [&str; LED_BANK_SIZE_REAL] = [
+    "/sys/class/leds/bank0_led2/",
+    "/sys/class/leds/bank0_led1/",
+    "/sys/class/leds/bank0_led0/",
+    "/sys/class/leds/bank1_led2/",
+    "/sys/class/leds/bank1_led1/",
+    "/sys/class/leds/bank1_led0/",
+    "/sys/class/leds/bank2_led2/",
+    "/sys/class/leds/bank2_led1/",
+    "/sys/class/leds/bank2_led0/",
+    "/sys/class/leds/bank3_led2/",
+    "/sys/class/leds/bank3_led1/",
+    "/sys/class/leds/bank3_led0/",
 ];
 
-/// Translates the color space into a tuple of colors to our fucked up mapping
-/// (see altium schematic, table 7-1 on LP5018 PDF, and lp5018a.dts on Odysseus)
+/// Translates (r, g, b) per LED into the `multi_intensity` string for that
+/// LED's sysfs object. The value order must match the child LED order in the
+/// Odysseus overlay, which is G, R, B on this board.
 fn translate_colorspace(
     data: [(u8, u8, u8); LED_BANK_SIZE_REAL],
-) -> Result<[heapless::String<10>; LED_BANK_SIZE_FUCKED], heapless::CapacityError> {
-    // hande written because I dont care and its slightly more performant
-    let ret: [heapless::String<10>; LED_BANK_SIZE_FUCKED] = [
-        heapless::String::from_str(format!("{} {} 0", data[0].1, data[0].0).as_ref())?,
-        heapless::String::from_str(format!("{} {} {}", data[0].2, data[1].1, data[1].0).as_ref())?,
-        heapless::String::from_str(format!("0 {} {}", data[1].2, data[2].1).as_ref())?,
-        heapless::String::from_str(format!("{} {} 0", data[2].0, data[2].2).as_ref())?,
-        heapless::String::from_str(format!("{} {} {}", data[3].1, data[3].0, data[3].2).as_ref())?,
-        heapless::String::from_str(format!("{} 0 {}", data[4].2, data[4].0).as_ref())?,
-        heapless::String::from_str(format!("0 {} {}", data[4].1, data[5].2).as_ref())?,
-        heapless::String::from_str(format!("{} {} 0", data[5].0, data[5].1).as_ref())?,
-        heapless::String::from_str(format!("{} {} 0", data[6].1, data[6].0).as_ref())?,
-        heapless::String::from_str(format!("{} {} {}", data[6].2, data[7].1, data[7].0).as_ref())?,
-        heapless::String::from_str(format!("0 {} {}", data[7].2, data[8].1).as_ref())?,
-        heapless::String::from_str(format!("{} {} 0", data[8].0, data[8].2).as_ref())?,
-    ];
-
+) -> Result<[SysfsString; LED_BANK_SIZE_REAL], heapless::CapacityError> {
+    let mut ret: [SysfsString; LED_BANK_SIZE_REAL] = array::from_fn(|_| SysfsString::new());
+    for (out, (r, g, b)) in ret.iter_mut().zip(data) {
+        *out = SysfsString::from_str(&format!("{g} {r} {b}"))?;
+    }
     Ok(ret)
 }
 
 /// Writes the data to the given paths
 async fn write_paths(
-    data: [heapless::String<10>; LED_BANK_SIZE_FUCKED],
-    path_cache: &[PathBuf; LED_BANK_SIZE_FUCKED],
+    data: [SysfsString; LED_BANK_SIZE_REAL],
+    path_cache: &[PathBuf; LED_BANK_SIZE_REAL],
 ) -> () {
     for item in data.into_iter().zip(path_cache) {
         trace!("Color: Writing to file {:?} with {}", item.1, item.0);
@@ -343,10 +349,10 @@ async fn write_paths(
 
 /// Writes to the path given a identical value for each and every path.
 /// Useful for setting brightness
-async fn execute_brightness_step(brightness: u8, path_cache: &[PathBuf; LED_BANK_SIZE_FUCKED]) {
+async fn execute_brightness_step(brightness: u8, path_cache: &[PathBuf; LED_BANK_SIZE_REAL]) {
     write_paths(
         // TODO replace with array::repeat
-        array::from_fn(|_| heapless::String::from_str(&brightness.to_string()).unwrap()),
+        array::from_fn(|_| SysfsString::from_str(&brightness.to_string()).unwrap()),
         path_cache,
     )
     .await;
@@ -354,7 +360,7 @@ async fn execute_brightness_step(brightness: u8, path_cache: &[PathBuf; LED_BANK
 
 /// Runs a "tick" at which all of the LED settings are
 /// asynchronously converted to RGB and sent
-async fn execute_step(settings: Settings, path_cache: &[PathBuf; LED_BANK_SIZE_FUCKED]) {
+async fn execute_step(settings: Settings, path_cache: &[PathBuf; LED_BANK_SIZE_REAL]) {
     let Ok(res) = translate_colorspace(settings.map(|f| {
         let srgb: Srgb<f32> = f.into_color();
         let lin_rgb_f32: LinSrgb<f32> = srgb.into_color();
@@ -440,7 +446,7 @@ fn calculate_settings(mode: &mut WheelMode, last_settings: &Settings) -> Option<
             } else if settings.lr_val <= settings.lr.min {
                 1 // always one led on
             } else {
-                // there are effectively 8 steps since the first one is always on
+                // there are effectively LED_BANK_SIZE_REAL - 1 steps since the first one is always on
                 ((LED_BANK_SIZE_REAL - 1) as f32
                     * ((settings.lr_val - settings.lr.min) / (settings.lr.max - settings.lr.min)))
                     .round() as usize
@@ -488,7 +494,7 @@ fn calculate_settings(mode: &mut WheelMode, last_settings: &Settings) -> Option<
             let amt_on = if max.abs() <= f32::EPSILON {
                 1 // always one led on
             } else {
-                // there are effectively 8 steps since the first one is always on
+                // there are effectively LED_BANK_SIZE_REAL - 1 steps since the first one is always on
                 ((LED_BANK_SIZE_REAL - 1) as f32 * (magnitude.clamp(0f32, max) / max)).round()
                     as usize
                     + 1
@@ -575,11 +581,11 @@ pub async fn color_controller(
     default_mode: DefaultWheelMode,
 ) {
     // cache the paths for quick reuse here, because building a Path is zero cost but also I am afraid
-    let path_cache: [PathBuf; LED_BANK_SIZE_FUCKED] = LED_BANK_WRITE_LISTINGS.map(|f| {
-        PathBuf::from_str(&format!("{}multi_intensity", f.0)).expect("Could not parse path")
+    let path_cache: [PathBuf; LED_BANK_SIZE_REAL] = LED_BANK_WRITE_LISTINGS.map(|f| {
+        PathBuf::from_str(&format!("{}multi_intensity", f)).expect("Could not parse path")
     });
-    let brightness_cache: [PathBuf; LED_BANK_SIZE_FUCKED] = LED_BANK_WRITE_LISTINGS
-        .map(|f| PathBuf::from_str(&format!("{}brightness", f.0)).expect("Could not parse path"));
+    let brightness_cache: [PathBuf; LED_BANK_SIZE_REAL] = LED_BANK_WRITE_LISTINGS
+        .map(|f| PathBuf::from_str(&format!("{}brightness", f)).expect("Could not parse path"));
 
     // smaller than fastest human color change (about 13ms)
     let mut tick_size = tokio::time::interval(CALC_CYCLE_TIME);
@@ -591,17 +597,7 @@ pub async fn color_controller(
     let mut last_brightness = 0;
 
     // default to all LEDs off before a boot mode kicks in
-    let mut last_settings: Settings = [
-        Hsv::new(0.0, 0.0, 0.0),
-        Hsv::new(0.0, 0.0, 0.0),
-        Hsv::new(0.0, 0.0, 0.0),
-        Hsv::new(0.0, 0.0, 0.0),
-        Hsv::new(0.0, 0.0, 0.0),
-        Hsv::new(0.0, 0.0, 0.0),
-        Hsv::new(0.0, 0.0, 0.0),
-        Hsv::new(0.0, 0.0, 0.0),
-        Hsv::new(0.0, 0.0, 0.0),
-    ];
+    let mut last_settings: Settings = all_off();
 
     loop {
         tokio::select! {
@@ -628,17 +624,7 @@ pub async fn color_controller(
             },
             Ok(msg) = mqtt_recv_rx.recv() => {
                 if handle_recv_msg(msg, &mut current_brightness, &mut current_mode) {
-                    last_settings = [
-                        Hsv::new(0.0, 0.0, 0.0),
-                        Hsv::new(0.0, 0.0, 0.0),
-                        Hsv::new(0.0, 0.0, 0.0),
-                        Hsv::new(0.0, 0.0, 0.0),
-                        Hsv::new(0.0, 0.0, 0.0),
-                        Hsv::new(0.0, 0.0, 0.0),
-                        Hsv::new(0.0, 0.0, 0.0),
-                        Hsv::new(0.0, 0.0, 0.0),
-                        Hsv::new(0.0, 0.0, 0.0),
-                    ];
+                    last_settings = all_off();
                 }
             }
         }
